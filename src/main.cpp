@@ -39,7 +39,11 @@ float getDistM() {
   long t = pulseIn(ECHO, HIGH, 30000);
   if (t == 0) return 0;
 
-  return (t * 0.0343 / 2.0) / 100.0;
+  float raw =  (t * 0.0343 / 2.0) / 100.0;
+
+  float tilt_deg = 90.0 - 75.07;
+  float tilt_rad = tilt_deg * PI / 180.0;
+  return raw * cos(tilt_rad); 
 }
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
