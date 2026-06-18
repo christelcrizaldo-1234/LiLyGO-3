@@ -11,6 +11,12 @@
 #define TRIG 32
 #define ECHO 33
 
+// ================= BATTERY =================
+#define BAT_ADC_PIN 35
+#define ADC_REF_VOLTAGE 3.3f
+#define ADC_RESOLUTION  4095.0f
+#define VOLTAGE_DIVIDER 2.0f   // onboard voltage divider ratio
+
 // ================= ESP-NOW =================
 uint8_t HELTEC1[] = {0x24,0x58,0x7C,0x5B,0x3C,0xA8};
 uint8_t NODE1[]   = {0x44,0x17,0x93,0xE4,0xDE,0x90};
@@ -28,12 +34,19 @@ typedef struct {
   float air_temperature;
   float humidity;
   float distance;
+  float battery_voltage;   // <-- ADDED
   uint8_t hop;
   uint8_t source_id;
 } SensorData;
 
 SensorData data;
 SensorData n1, n2;
+
+// ================= BATTERY FUNCTION =================
+float getBatteryVoltage() {
+  int raw = analogRead(BAT_ADC_PIN);
+  return (raw / ADC_RESOLUTION) * ADC_REF_VOLTAGE * VOLTAGE_DIVIDER;
+}
 
 // ================= ULTRASONIC FUNCTION =================
 float getDistM() {
@@ -65,7 +78,6 @@ void OnRecv(const uint8_t *mac, const uint8_t *d, int len)
 #endif
 {
   SensorData in;
-
   memcpy(&in, d, sizeof(in));
 
   if (in.node_id == 1) n1 = in;
@@ -74,9 +86,7 @@ void OnRecv(const uint8_t *mac, const uint8_t *d, int len)
 
 // ================= SEND FUNCTION =================
 void sendData() {
-
   if (esp_now_send(HELTEC1, (uint8_t*)&data, sizeof(data)) != ESP_OK) {
-
     esp_now_send(NODE1, (uint8_t*)&data, sizeof(data));
     esp_now_send(NODE2, (uint8_t*)&data, sizeof(data));
   }
@@ -86,7 +96,6 @@ void sendData() {
 
 // ================= SETUP =================
 void setup() {
-
   Serial.begin(115200);
 
   // ---------- Power Sequence ----------
@@ -110,9 +119,12 @@ void setup() {
   digitalWrite(BOARD_PWRKEY_PIN, LOW);
 
   bootCount++;
-
   Serial.print("Boot Count: ");
   Serial.println(bootCount);
+
+  // ---------- Battery ADC ----------
+  pinMode(BAT_ADC_PIN, INPUT);
+  analogSetAttenuation(ADC_11db);   // allows reading up to ~3.9V (covers 4.2V through divider)
 
   // ---------- Ultrasonic ----------
   pinMode(TRIG, OUTPUT);
@@ -139,7 +151,7 @@ void setup() {
   memcpy(peer.peer_addr, NODE2, 6);
   esp_now_add_peer(&peer);
 
-  data.node_id = 3;
+  data.node_id  = 3;
   data.source_id = 3;
 
   Serial.println("NODE 3 READY");
@@ -147,10 +159,10 @@ void setup() {
 
 // ================= LOOP =================
 void loop() {
-
   digitalWrite(BOARD_POWERON_PIN, HIGH);
 
-  data.distance = getDistM();
+  data.distance        = getDistM();
+  data.battery_voltage = getBatteryVoltage();   // <-- ADDED
 
   data.soil_moisture    = 0;
   data.soil_temperature = 0;
@@ -163,8 +175,12 @@ void loop() {
   sendData();
 
   Serial.println("\n===== NODE 3 VIEW =====");
-  Serial.print("Distance: ");
-  Serial.println(data.distance);
+  Serial.print("Distance:        ");
+  Serial.print(data.distance, 3);
+  Serial.println(" m");
+  Serial.print("Battery Voltage: ");
+  Serial.print(data.battery_voltage, 2);
+  Serial.println(" V");
   Serial.println("======================");
 
   delay(4000);
